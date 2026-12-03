@@ -69,9 +69,9 @@ async function readVideoFrame(info, tab, sourceUrl) {
   }
 }
 
-function readImageAddress(imageUrl) {
+function readImageAddress(imageUrl, error = '这张图片的地址暂时无法读取。') {
   if (imageUrl && imageUrl.length < 2_000_000) return { imageUrl };
-  return { error: '这张图片的地址暂时无法读取。' };
+  return { error };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -80,7 +80,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (!/^https?:\/\//.test(sourceUrl || '')) return;
   const { kind } = message;
   if (kind !== 'image' && kind !== 'video') return;
-  const data = kind === 'image' ? readImageAddress(message.imageUrl) : message.frame;
+  const data = kind === 'image' ? readImageAddress(message.imageUrl, message.error) : message.frame;
   if (kind === 'video' && !data?.error &&
       (typeof data?.imageUrl !== 'string' || !data.imageUrl.startsWith('data:image/png;base64,') ||
        data.imageUrl.length > 2_800_000 || !Number.isFinite(data.time) || data.time < 0)) return;
