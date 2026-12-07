@@ -1,7 +1,7 @@
 <template>
   <ul class="folder-branches">
     <li v-for="folder in folders" :key="folder.id">
-      <div class="folder-line">
+      <div class="folder-line" :data-folder-drop="folder.id">
         <button v-if="folder.children?.length" type="button" class="disclosure"
           :aria-label="`${open.has(folder.id) ? '收起' : '展开'} ${folder.name}`"
           :aria-expanded="open.has(folder.id)" @click="toggle(folder.id)">

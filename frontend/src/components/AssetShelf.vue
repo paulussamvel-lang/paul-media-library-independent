@@ -182,7 +182,9 @@ import { folderOptions } from '../folders.js';
 import { showPhotos, validLinks } from '../photo-preview.js';
 import { useAudioAudition } from '../audio-audition.js';
 
-const props = defineProps({ folder: { type: Object, required: true }, folders: Array, writable: Boolean, compact: Boolean });
+const props = defineProps({
+  folder: { type: Object, required: true }, folders: Array, writable: Boolean, compact: Boolean, importRevision: Number,
+});
 defineEmits(['expand']);
 const full = shallowRef([]);
 const player = ref(null);
@@ -285,7 +287,7 @@ watch(() => props.folder.id, () => {
   clearTempo();
 });
 
-watch([() => props.folder.id, children, text, refresh], async ([id, descend, search], _, cleanup) => {
+watch([() => props.folder.id, children, text, refresh, () => props.importRevision], async ([id, descend, search], _, cleanup) => {
   clearInteraction();
   const controller = new AbortController();
   cleanup(() => controller.abort());

@@ -74,7 +74,8 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { NButton, NInput, NModal } from 'naive-ui';
-import { getDuplicates, importFile, importFileStream, originalUrl, thumbnailUrl, updateDuplicates } from '../api/index.js';
+import { getDuplicates, originalUrl, thumbnailUrl, updateDuplicates } from '../api/index.js';
+import { importLocalFile, pendingImport } from '../file-import.js';
 import { folderOptions } from '../folders.js';
 import { imageSignature } from '../image-signature.js';
 
@@ -104,28 +105,9 @@ function showImport() {
 }
 
 function chooseFiles(event) {
-  files.value = Array.from(event.target.files, (file) => ({ file, id: crypto.randomUUID(), done: false, error: '', reused: false }));
+  files.value = Array.from(event.target.files, pendingImport);
   importMessage.value = '';
   importTouched.value = false;
-}
-
-function encodeFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(',')[1]);
-    reader.onerror = () => reject(new Error('无法读取文件。'));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function dimensions(file) {
-  try {
-    const bitmap = await createImageBitmap(file);
-    try { return { width: bitmap.width, height: bitmap.height }; }
-    finally { bitmap.close(); }
-  } catch {
-    return {};
-  }
 }
 
 async function importSelected() {
@@ -139,18 +121,7 @@ async function importSelected() {
       importMessage.value = `正在导入 ${item.file.name}`;
       item.error = '';
       try {
-        if (item.file.size > 2 * 1024 ** 3) throw new Error('超过 2 GB。');
-        const suffix = item.file.name.match(/\.([^.]+)$/);
-        const extension = suffix?.[1] || '';
-        const name = suffix ? item.file.name.slice(0, -suffix[0].length) : item.file.name;
-        const metadata = { requestId: item.id, name, extension, folderId: importFolder.value || null, tags };
-        let result;
-        if (item.file.size > 20 * 1024 ** 2) {
-          progress.value = 0;
-          result = await importFileStream(item.file, metadata, (value) => { progress.value = value; });
-        } else {
-          result = await importFile({ ...metadata, image: await encodeFile(item.file), ...await dimensions(item.file) });
-        }
+        const result = await importLocalFile(item, importFolder.value || null, tags, value => { progress.value = value; });
         item.done = true;
         item.reused = result.reused;
         changed = true;

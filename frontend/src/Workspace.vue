@@ -1,6 +1,7 @@
 <template>
   <n-config-provider :theme="palette === 'mist' ? null : darkTheme" :theme-overrides="themeOverrides"
-    :preflight-style-disabled="true" class="workspace">
+    :preflight-style-disabled="true" class="workspace"
+    @dragover="onFileDrag" @dragleave="onFileLeave" @drop="onFileDrop">
     <aside v-if="!compact" class="library-nav" aria-label="素材库导航">
       <header class="nav-heading">
         <svg class="library-mark" viewBox="0 0 28 28" width="27" height="27" fill="none" aria-hidden="true"><rect width="28" height="28" rx="8" fill="currentColor"/><path d="m6 11 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4m-16 4 8 4 8-4" stroke="var(--accent-ink)" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/></svg>
@@ -45,7 +46,7 @@
     <section class="workspace-content" aria-label="素材">
       <AssetShelf v-if="selected" :key="selected.kind === 'smart' ? `${selected.id}:${selected.version}` :
         selected.id === '__trash__' ? 'trash' : 'folders'"
-        :folder="selected" :folders="folders" :writable="entry.canOrganize"
+        :folder="selected" :folders="folders" :writable="entry.canOrganize" :import-revision="importRevision"
         :compact="compact" @expand="setCompact(false)">
         <template #appearance>
           <select v-model="palette" class="palette-select" aria-label="配色" title="配色">
@@ -59,6 +60,17 @@
         <n-button v-if="failure" size="small" @click="initialize">重试</n-button>
       </div>
     </section>
+    <aside v-if="dropBatch" class="drop-notice" aria-label="拖拽导入">
+      <p role="status">{{ dropMessage }}</p>
+      <details v-if="dropErrors.length">
+        <summary>查看失败文件</summary>
+        <ul><li v-for="item in dropErrors" :key="item.id">{{ item.file.name }} · {{ item.error }}</li></ul>
+      </details>
+      <div v-if="!importingDrop" class="drop-actions">
+        <n-button v-if="dropErrors.length" size="tiny" @click="runDropImport">重试失败项</n-button>
+        <n-button size="tiny" quaternary @click="dropBatch = null">关闭</n-button>
+      </div>
+    </aside>
     <n-modal v-model:show="information" title="图库信息" preset="card" class="library-info">
       <dl v-if="entry">
         <dt>当前图库</dt><dd>{{ entry.name }}</dd>
@@ -77,6 +89,7 @@ import FolderNavigation from './components/FolderNavigation.vue';
 import SmartFolders from './components/SmartFolders.vue';
 import { getConfig, getFolders, saveFolder } from './api/index.js';
 import { folderOptions } from './folders.js';
+import { importLocalFile, pendingImport } from './file-import.js';
 
 const folders = ref([]);
 const selected = ref(null);
@@ -87,6 +100,12 @@ const folderEdit = ref(null);
 const folderInput = ref(null);
 const folderError = ref('');
 const savingFolder = ref(false);
+const importRevision = ref(0);
+const dropBatch = ref(null);
+const importingDrop = ref(false);
+const dropMessage = ref('');
+const dropErrors = computed(() => dropBatch.value?.items.filter(item => item.error) ?? []);
+let dropZone;
 const trashFolder = { id: '__trash__', name: '回收站' };
 const palettes = [
   { id: 'graphite', name: '石墨青' }, { id: 'midnight', name: '午夜蓝' },
@@ -128,6 +147,85 @@ function setCompact(value) {
   compact.value = value;
   localStorage.setItem('paul-library-nav', value ? 'compact' : 'full');
   localStorage.removeItem('eagle-web-sidebar-collapsed');
+}
+
+function fileDropTarget(event) {
+  if (!entry.value?.canOrganize || importingDrop.value || !(event.target instanceof Element)) return null;
+  const zone = event.target.closest('[data-folder-drop], .workspace-content');
+  const id = zone?.dataset.folderDrop ?? (zone && selected.value?.id);
+  if (id === '__all__') return { zone, folderId: null, label: '未归类' };
+  const folder = folderChoices.value.find(folder => folder.id === id);
+  return folder ? { zone, folderId: id, label: folder.path } : null;
+}
+
+function markDropZone(zone) {
+  if (dropZone === zone) return;
+  dropZone?.classList.remove('drop-focus');
+  dropZone = zone;
+  dropZone?.classList.add('drop-focus');
+}
+
+function onFileDrag(event) {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  const target = fileDropTarget(event);
+  event.dataTransfer.dropEffect = target ? 'copy' : 'none';
+  markDropZone(target?.zone);
+}
+
+function onFileLeave(event) {
+  if (!(event.relatedTarget instanceof Node) || !dropZone?.contains(event.relatedTarget)) markDropZone();
+}
+
+function onFileDrop(event) {
+  markDropZone();
+  const transfer = event.dataTransfer;
+  if (!transfer?.types.includes('Files') && !transfer?.files.length) return;
+  event.preventDefault();
+  const target = fileDropTarget(event);
+  if (!target || !transfer.files.length) return;
+  const entries = [...transfer.items].filter(item => item.kind === 'file');
+  const files = [...transfer.files].filter((_, index) => !entries[index]?.webkitGetAsEntry?.()?.isDirectory);
+  dropBatch.value = {
+    folderId: target.folderId, label: target.label, items: files.map(pendingImport),
+    skipped: transfer.files.length - files.length,
+  };
+  void runDropImport();
+}
+
+async function runDropImport() {
+  const batch = dropBatch.value;
+  if (!batch || importingDrop.value) return;
+  importingDrop.value = true;
+  let changed = false;
+  try {
+    for (const item of batch.items.filter(item => !item.done)) {
+      dropMessage.value = `正在存入 ${batch.label} · ${item.file.name}`;
+      item.error = '';
+      try {
+        const result = await importLocalFile(item, batch.folderId, [], value => {
+          dropMessage.value = `正在存入 ${batch.label} · ${value}%`;
+        });
+        item.done = true;
+        item.reused = result.reused;
+        changed = true;
+      } catch (error) {
+        item.error = error.message;
+      }
+    }
+    const done = batch.items.filter(item => item.done).length;
+    const reused = batch.items.filter(item => item.reused).length;
+    const failed = batch.items.length - done;
+    dropMessage.value = [
+      `已存入 ${batch.label} ${done} 项`,
+      reused && `${reused} 项复用原件`,
+      failed && `${failed} 项失败`,
+      batch.skipped && `已跳过 ${batch.skipped} 个文件夹，请拖入其中的文件`,
+    ].filter(Boolean).join(' · ');
+    if (changed) importRevision.value++;
+  } finally {
+    importingDrop.value = false;
+  }
 }
 
 async function editFolder(folder) {
@@ -193,6 +291,14 @@ onMounted(initialize);
 .folder-error { margin: 0; color: var(--danger); }
 .trash-navigation { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
 .workspace-content { min-width: 0; flex: 1; display: flex; }
+.workspace :deep(.drop-focus) { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 5px; }
+.drop-notice {
+  position: absolute; right: 16px; bottom: 16px; z-index: 4; display: grid; gap: 8px;
+  max-width: min(390px, calc(100vw - 32px)); padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--text); font-size: .8125rem; overflow-wrap: anywhere;
+}
+.drop-notice ul { max-height: 25vh; margin: 6px 0 0; padding-left: 18px; overflow: auto; }
+.drop-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .workspace-message { margin: auto; text-align: center; color: var(--text-muted); }
 .workspace-message button { margin-top: 10px; }
 .library-info { width: min(480px, calc(100vw - 24px)); }
