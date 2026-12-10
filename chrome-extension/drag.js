@@ -34,6 +34,12 @@
     if (!target || target.closest('button, input, select, textarea, [role="button"], [contenteditable], video, audio')) return '';
 
     const link = target.closest('a');
+    if (link) {
+      // Some cards put a link's overlay above its own cover image.
+      const cover = document.elementsFromPoint(event.clientX, event.clientY)
+        .find(element => element instanceof HTMLImageElement && link.contains(element));
+      if (cover) return cover.currentSrc || cover.src;
+    }
     for (const element of path) {
       if (element === document.body || element === document.documentElement) break;
       const address = backgroundAddress(element);
