@@ -1,23 +1,35 @@
+importScripts('capture-settings.js');
+
 const IMAGE_MENU = 'paul-capture-image';
 const VIDEO_MENU = 'paul-capture-video-frame';
 const PREFIX = 'capture:';
 const WINDOW_PREFIX = 'capture-window:';
+const captureMenus = [
+  { id: IMAGE_MENU, title: '收藏图片到 Paul 素材库', contexts: ['image'] },
+  { id: VIDEO_MENU, title: '抓取当前视频帧到 Paul 素材库', contexts: ['video'] },
+];
+let captureRevision = 0;
+let menusVisible = false;
+
+watchPaulCapture((enabled, changed) => {
+  if (changed) captureRevision++;
+  menusVisible = enabled;
+  chrome.action.setBadgeText({ text: enabled ? '' : '停' }).catch(() => {});
+  for (const { id } of captureMenus) {
+    chrome.contextMenus.update(id, { visible: enabled }).catch(() => {});
+  }
+}).catch(() => {});
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'update') retireSiteDragSettings().catch(console.error);
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: IMAGE_MENU,
-      title: '收藏图片到 Paul 素材库',
-      contexts: ['image'],
-      documentUrlPatterns: ['http://*/*', 'https://*/*'],
-    });
-    chrome.contextMenus.create({
-      id: VIDEO_MENU,
-      title: '抓取当前视频帧到 Paul 素材库',
-      contexts: ['video'],
-      documentUrlPatterns: ['http://*/*', 'https://*/*'],
-    });
+    for (const menu of captureMenus) {
+      chrome.contextMenus.create({
+        ...menu,
+        visible: menusVisible,
+        documentUrlPatterns: ['http://*/*', 'https://*/*'],
+      });
+    }
   });
 });
 
@@ -84,8 +96,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (kind === 'video' && !data?.error &&
       (typeof data?.imageUrl !== 'string' || !data.imageUrl.startsWith('data:image/png;base64,') ||
        data.imageUrl.length > 2_800_000 || !Number.isFinite(data.time) || data.time < 0)) return;
-  openCaptureWindow({ ...data, kind, sourceUrl })
-    .then(() => respond({ ok: true }), () => respond({ ok: false }));
+  openCaptureWindow({ ...data, kind, sourceUrl }, captureRevision)
+    .then(ok => respond({ ok }), () => respond({ ok: false }));
   return true;
 });
 
@@ -100,13 +112,16 @@ async function savePendingCapture(requestId, capture) {
 }
 
 async function openCapture(info, tab) {
+  const revision = captureRevision;
+  if (!await isPaulCaptureEnabled() || revision !== captureRevision) return false;
   const sourceUrl = info.pageUrl || tab?.url || info.frameUrl;
   const isVideo = info.menuItemId === VIDEO_MENU;
   const data = isVideo ? await readVideoFrame(info, tab, sourceUrl) : readImageAddress(info.srcUrl);
-  await openCaptureWindow({ ...data, sourceUrl, kind: isVideo ? 'video' : 'image' });
+  return openCaptureWindow({ ...data, sourceUrl, kind: isVideo ? 'video' : 'image' }, revision);
 }
 
-async function openCaptureWindow(record) {
+async function openCaptureWindow(record, revision) {
+  if (!await isPaulCaptureEnabled() || revision !== captureRevision) return false;
   const requestId = crypto.randomUUID();
   const isVideo = record.kind === 'video';
   const query = new URLSearchParams({ id: requestId });
@@ -115,6 +130,10 @@ async function openCaptureWindow(record) {
   } catch {
     query.set('storageError', '1');
   }
+  if (!await isPaulCaptureEnabled() || revision !== captureRevision) {
+    await chrome.storage.session.remove(`${PREFIX}${requestId}`);
+    return false;
+  }
   const window = await chrome.windows.create({
     url: `${chrome.runtime.getURL('capture.html')}?${query}`,
     type: 'popup', width: 458, height: isVideo ? 690 : 566, focused: true,
@@ -122,4 +141,5 @@ async function openCaptureWindow(record) {
   if (window?.id !== undefined && !query.has('storageError')) {
     await chrome.storage.session.set({ [`${WINDOW_PREFIX}${window.id}`]: `${PREFIX}${requestId}` });
   }
+  return true;
 }

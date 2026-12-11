@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>收藏到 Paul 素材库</title>
   <link rel="stylesheet" href="capture.css" />
+  <script src="capture-settings.js" defer></script>
   <script src="capture.js" defer></script>
 </head>
 <body>
@@ -13,7 +14,11 @@
       <svg class="library-mark" width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect width="28" height="28" rx="8" fill="currentColor"/><path d="m6 11 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4m-16 4 8 4 8-4" stroke="var(--accent-ink)" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/></svg>
       <h1 id="heading">收藏图片</h1><span class="product-name">Paul 素材库</span>
     </header>
-    <p id="hint" hidden>用左键拖动网页图片或正在播放的视频画面，松手打开收藏框。也可从视频右键菜单抓取当前帧。</p>
+    <div id="settings" hidden>
+      <label class="drag-setting"><span>浏览器收藏</span><input id="capture-enabled" type="checkbox" role="switch" aria-describedby="hint" disabled /></label>
+      <p id="capture-state" role="status"></p>
+      <p id="hint">关闭后，拖动图片、视频画面和右键菜单都不会弹出收藏框。</p>
+    </div>
     <figure id="preview" hidden>
       <img id="frame" alt="待收藏的画面" />
       <figcaption id="frame-details" hidden></figcaption>
@@ -46,6 +51,7 @@
       </div>
     </form>
     <p id="status" role="status" aria-live="polite"></p>
+    <button id="close-and-pause" type="button" hidden>关闭此窗口并暂停收藏</button>
   </main>
 </body>
 </html>

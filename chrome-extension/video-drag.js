@@ -2,6 +2,12 @@
   let source;
   let frame;
   let hint;
+  let enabled = false;
+
+  watchPaulCapture(value => {
+    enabled = value;
+    if (!value) reset();
+  }).catch(() => {});
 
   function reset() {
     if (source) {
@@ -16,7 +22,7 @@
 
   window.addEventListener('pointerdown', (event) => {
     reset();
-    if (!chrome.runtime?.id || !event.isTrusted || event.button !== 0 || event.pointerType !== 'mouse' ||
+    if (!enabled || !chrome.runtime?.id || !event.isTrusted || event.button !== 0 || event.pointerType !== 'mouse' ||
         event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
     const handle = event.composedPath()[0];
     if (!(handle instanceof HTMLElement)) return;

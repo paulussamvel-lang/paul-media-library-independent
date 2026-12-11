@@ -5,9 +5,15 @@
   const threshold = 12;
   let gesture;
   let suppressClick = false;
+  let enabled = false;
+
+  watchPaulCapture(value => {
+    enabled = value;
+    if (!value) gesture = undefined;
+  }).catch(() => {});
 
   function available(event) {
-    return globalThis.chrome?.runtime?.id && event.isTrusted;
+    return enabled && globalThis.chrome?.runtime?.id && event.isTrusted;
   }
 
   function moved(event, start) {

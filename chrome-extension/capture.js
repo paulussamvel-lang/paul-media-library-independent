@@ -5,6 +5,7 @@ const requestId = params.get('id');
 const query = (selector) => document.getElementById(selector);
 const form = query('capture');
 const tagInput = query('tags');
+const closeAndPause = query('close-and-pause');
 const chosen = new Set();
 let record;
 let busy = false;
@@ -83,9 +84,46 @@ function videoFrameName(time) {
 
 async function initialize() {
   if (!requestId) {
-    query('hint').hidden = false;
+    query('heading').textContent = '收藏设置';
+    query('settings').hidden = false;
+    const toggle = query('capture-enabled');
+    const render = enabled => {
+      toggle.checked = enabled;
+      query('capture-state').textContent = enabled ? '浏览器收藏已开启' : '浏览器收藏已暂停';
+    };
+    await watchPaulCapture(render);
+    toggle.disabled = false;
+    toggle.addEventListener('change', async () => {
+      const enabled = toggle.checked;
+      toggle.disabled = true;
+      try {
+        await chrome.storage.local.set({ [PAUL_CAPTURE_ENABLED_KEY]: enabled });
+        render(enabled);
+        status('');
+      } catch {
+        render(!enabled);
+        status('无法保存设置，请重试。', true);
+      } finally {
+        toggle.disabled = false;
+      }
+    });
     return;
   }
+  if (!await isPaulCaptureEnabled()) {
+    window.close();
+    return;
+  }
+  closeAndPause.hidden = false;
+  closeAndPause.addEventListener('click', async () => {
+    closeAndPause.disabled = true;
+    try {
+      await chrome.storage.local.set({ [PAUL_CAPTURE_ENABLED_KEY]: false });
+      window.close();
+    } catch {
+      closeAndPause.disabled = false;
+      status('无法暂停浏览器收藏，请重试。', true);
+    }
+  });
   if (params.has('storageError')) throw new Error('本次收藏无法暂存，请关闭暂时不用的收藏窗口后重试。');
   const data = await chrome.storage.session.get(`capture:${requestId}`);
   record = data[`capture:${requestId}`];
@@ -176,10 +214,11 @@ async function previewFor(blob) {
 
 async function submit(event) {
   event.preventDefault();
-  if (busy || !addEnteredTags()) return;
+  if (busy || closeAndPause.disabled || !addEnteredTags()) return;
   const values = { requestId, name: query('name').value.trim(), sourceUrl: record.sourceUrl,
     folderId: query('folder').value || null, tags: [...chosen] };
   busy = true;
+  closeAndPause.disabled = true;
   query('save').disabled = true;
   status(record.kind === 'video' ? '正在保存视频帧…' : '正在保存原图…');
   try {
@@ -200,6 +239,8 @@ async function submit(event) {
     busy = false;
     query('save').disabled = false;
     status(error.message === 'Failed to fetch' ? '无法读取这张原图或连接素材库。' : error.message, true);
+  } finally {
+    closeAndPause.disabled = false;
   }
 }
 

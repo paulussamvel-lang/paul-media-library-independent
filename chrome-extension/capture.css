@@ -32,6 +32,19 @@ form { display: grid; gap: 12px; }
 .field { display: grid; gap: 5px; min-width: 0; }
 label { font-weight: 570; font-size: 13px; }
 #hint, .source-row { color: var(--muted); }
+.drag-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; }
+.drag-setting input {
+  appearance: none; display: grid; align-items: center; width: 36px; min-height: 20px;
+  padding: 2px; margin: 0; border-radius: 12px; cursor: pointer;
+}
+.drag-setting input::before {
+  content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--muted);
+}
+.drag-setting input:checked { background: var(--accent); border-color: var(--accent); }
+.drag-setting input:checked::before { justify-self: end; background: var(--accent-ink); }
+.drag-setting input:disabled { cursor: default; }
+#capture-state { margin: 0 0 7px; color: var(--accent); font-size: 13px; }
+#close-and-pause { margin-top: 12px; }
 .source-row { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); padding: 4px 0 10px; font-size: 12px; }
 .source-row span { flex: none; }
 a { color: var(--accent); text-underline-offset: 3px; }
